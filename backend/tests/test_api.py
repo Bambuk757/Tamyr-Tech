@@ -167,3 +167,24 @@ def test_delete_species_and_plant(client):
     assert client.delete(f"/api/plants/{pid}/species").json()["data"]["species"] is None
     assert client.delete(f"/api/plants/{pid}").status_code == 200
     assert client.get(f"/api/plants/{pid}").status_code == 404
+
+
+def test_account_login_shares_plants_between_devices(client):
+    a = {"X-User-Id": "a" * 20}
+    b = {"X-User-Id": "b" * 20}
+    pid = client.post("/api/plants", json={"name": "Томат"}, headers=a).json()["data"]["id"]
+
+    r = client.post("/api/auth/register", json={"username": "Tester", "password": "secret1"}, headers=a)
+    assert r.status_code == 201
+    token = r.json()["data"]["token"]
+    assert client.post("/api/auth/register", json={"username": "tester", "password": "secret1"}).status_code == 409
+    assert client.post("/api/auth/login", json={"username": "tester", "password": "wrong"}).status_code == 401
+
+    # растение, добавленное до входа, перешло в аккаунт
+    auth = {"Authorization": f"Bearer {token}"}
+    assert any(p["id"] == pid for p in client.get("/api/plants", headers={**b, **auth}).json()["data"])
+    # второе устройство входит по паролю и видит то же самое
+    t2 = client.post("/api/auth/login", json={"username": "tester", "password": "secret1"}, headers=b).json()["data"]["token"]
+    assert any(p["id"] == pid for p in client.get("/api/plants", headers={**b, "Authorization": f"Bearer {t2}"}).json()["data"])
+    # без входа чужие растения не видны
+    assert not any(p["id"] == pid for p in client.get("/api/plants", headers=b).json()["data"])

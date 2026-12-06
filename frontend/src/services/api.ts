@@ -1,6 +1,11 @@
 import { getLang, translate } from '../i18n'
 import type { ComparisonResult, NewPlant, Observation, Plant, SensorReading } from '../types/api'
 
+export interface AuthSession {
+  token: string
+  username: string
+}
+
 export type CompareTarget = 'previous' | 'first'
 
 /**
@@ -36,6 +41,24 @@ function getOwnerId(): string {
 
 const OWNER_ID = getOwnerId()
 
+/** Токен входа в аккаунт. Хранится в браузере; на каждом устройстве входят отдельно. */
+const TOKEN_KEY = 'plant-token'
+export function getToken(): string {
+  try {
+    return localStorage.getItem(TOKEN_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
+export function setToken(token: string) {
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token)
+    else localStorage.removeItem(TOKEN_KEY)
+  } catch {
+    /* хранилище недоступно */
+  }
+}
+
 export class ApiError extends Error {
   status?: number
   constructor(message: string, status?: number) {
@@ -56,6 +79,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     const headers = new Headers(init?.headers)
     headers.set('X-User-Id', OWNER_ID)
+    const token = getToken()
+    if (token) headers.set('Authorization', `Bearer ${token}`)
     res = await fetch(`${API_BASE_URL}${path}`, { ...init, headers })
   } catch {
     throw new ApiError(translate('api.cantConnect', { url: API_BASE_URL }))
@@ -92,6 +117,9 @@ export const api = {
   async health(): Promise<void> {
     await request<unknown>('/api/health')
   },
+  login: (username: string, password: string) => request<AuthSession>('/api/auth/login', json({ username, password })),
+  register: (username: string, password: string) => request<AuthSession>('/api/auth/register', json({ username, password })),
+  me: () => request<AuthSession>('/api/auth/me'),
   listPlants: () => request<Plant[]>('/api/plants'),
   createPlant: (plant: NewPlant) => request<Plant>('/api/plants', json(plant)),
   getPlant: (id: string | number) => request<Plant>(`/api/plants/${id}`),

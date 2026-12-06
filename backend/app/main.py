@@ -16,7 +16,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException  # noqa
 
 from . import models  # noqa: E402,F401  (registers tables on Base)
 from .database import Base, engine  # noqa: E402
-from .routers import health, observations, plants, sensors  # noqa: E402
+from .routers import auth, health, observations, plants, sensors  # noqa: E402
 
 log = logging.getLogger("uvicorn.error")
 
@@ -84,6 +84,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 
 
 app.include_router(health.router)
+app.include_router(auth.router)
 app.include_router(plants.router)
 app.include_router(sensors.router)
 app.include_router(observations.router)

@@ -6,6 +6,7 @@ import Plants from './pages/Plants'
 import Placeholder from './pages/Placeholder'
 import Timeline from './pages/Timeline'
 import Environment from './pages/Environment'
+import Login from './pages/Login'
 import Scan from './pages/Scan'
 import { useI18n } from './i18n/LanguageContext'
 
@@ -21,6 +22,7 @@ export default function App() {
         <Route path="timeline" element={<Timeline />} />
         <Route path="timeline/:id" element={<Timeline />} />
         <Route path="environment" element={<Environment />} />
+        <Route path="login" element={<Login />} />
         <Route path="*" element={<Placeholder title={t('notFound')} />} />
       </Route>
     </Routes>

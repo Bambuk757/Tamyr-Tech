@@ -10,6 +10,16 @@ def utcnow():
     return datetime.now(timezone.utc)
 
 
+class User(Base):
+    __tablename__ = "users"
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    id = Column(Integer, primary_key=True, index=True)
+    username = Column(String(40), unique=True, nullable=False, index=True)  # в нижнем регистре
+    password_hash = Column(String(200), nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
 class Plant(Base):
     __tablename__ = "plants"
     __table_args__ = {"sqlite_autoincrement": True}

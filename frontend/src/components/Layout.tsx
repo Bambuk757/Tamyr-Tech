@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { NavLink, Outlet } from 'react-router-dom'
-import { Activity, History, LayoutDashboard, Leaf, PanelLeftClose, PanelLeftOpen, ScanLine, Sprout } from 'lucide-react'
+import { Link, NavLink, Outlet } from 'react-router-dom'
+import { Activity, History, LayoutDashboard, Leaf, LogIn, LogOut, PanelLeftClose, PanelLeftOpen, ScanLine, Sprout } from 'lucide-react'
 import { useApiStatus } from '../hooks/useApiStatus'
 import { useI18n } from '../i18n/LanguageContext'
 import type { TKey } from '../i18n'
+import { useAuth } from '../context/AuthContext'
 import { Switchers } from './Switchers'
 
 const nav: { to: string; label: TKey; icon: typeof Leaf; end?: boolean }[] = [
@@ -27,6 +28,26 @@ function ConnectionPill({ compact = false }: { compact?: boolean }) {
       <span className={`h-2 w-2 rounded-full ${map[status][0]}`} />
       <span className={compact ? 'sr-only' : ''}>{map[status][1]}</span>
     </div>
+  )
+}
+
+function AccountButton({ compact = false }: { compact?: boolean }) {
+  const { username, logout } = useAuth()
+  const { t } = useI18n()
+  const cls = 'flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-white/80 hover:bg-canopy-800'
+  if (!username) {
+    return (
+      <Link to="/login" className={cls} title={t('auth.login')}>
+        <LogIn className="h-5 w-5 shrink-0" aria-hidden />
+        <span className={compact ? 'sr-only' : ''}>{t('auth.login')}</span>
+      </Link>
+    )
+  }
+  return (
+    <button type="button" onClick={logout} className={cls} title={`${username}: ${t('auth.logout')}`}>
+      <LogOut className="h-5 w-5 shrink-0" aria-hidden />
+      <span className={compact ? 'sr-only' : 'truncate'}>{username} · {t('auth.logout')}</span>
+    </button>
   )
 }
 
@@ -77,6 +98,7 @@ export default function Layout() {
             </NavLink>
           ))}
         </nav>
+        <div className="mb-2"><AccountButton compact={collapsed} /></div>
         {!collapsed && <div className="mb-4"><Switchers /></div>}
         <ConnectionPill compact={collapsed} />
       </aside>
@@ -88,6 +110,7 @@ export default function Layout() {
           </span>
           <div className="flex items-center gap-3">
             <Switchers />
+            <AccountButton compact />
             <ConnectionPill compact />
           </div>
         </header>
