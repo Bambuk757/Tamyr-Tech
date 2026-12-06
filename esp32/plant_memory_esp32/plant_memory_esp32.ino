@@ -1,148 +1,93 @@
-/*
-  Plant Memory - ESP32 firmware
-  Sensors: DHT22 (air temperature + humidity), capacitive soil moisture sensor (analog)
-  Sends readings over HTTP POST to the FastAPI backend.
-  Setup: copy secrets.h.example to secrets.h and fill it in.
-
-  Libraries (Arduino Library Manager):
-    - "DHT sensor library" by Adafruit
-    - "Adafruit Unified Sensor"
-  Board: "ESP32 Dev Module" (esp32 board package by Espressif)
-
-  Wiring:
-    DHT22 data  -> GPIO 4  (+ 10k pull-up to 3.3V if your module has none)
-    Soil sensor -> GPIO 34 (ADC1 pin; do not use ADC2 pins, they conflict with Wi-Fi)
-    Power both sensors from 3.3V, GND to GND.
-*/
-
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
 #include <HTTPClient.h>
+#include <Wire.h>
+#include <LiquidCrystal_I2C.h>
 #include <DHT.h>
 
-// Wi-Fi, server URL and API key live in secrets.h (copy secrets.h.example -> secrets.h).
-#include "secrets.h"
+const char* ssid     = "Galaxy S22 ACB0";      // сеть 2.4 ГГц
+const char* password = "11111111";
 
-// ====== EDIT THESE ======
-const int PLANT_ID = 1;                       // id of the plant created via POST /api/plants
-const unsigned long SEND_INTERVAL_MS = 30000; // send every 30 seconds
-// ========================
+// Адрес БЭКЕНДА (сервис Tamyr-Tech на Render), не сайта
+const char* serverName = "https://Tamyr-Tech.onrender.com/api/sensors";
 
-#define DHT_PIN  4
-#define DHT_TYPE DHT22
-#define SOIL_PIN 34
+LiquidCrystal_I2C lcd(0x27, 16, 2);
+#define DHTPIN 4
+#define DHTTYPE DHT22
+DHT dht(DHTPIN, DHTTYPE);
 
-// Soil sensor calibration. THESE ARE PLACEHOLDERS - you must measure your own:
-//   SOIL_DRY_RAW: raw value with the sensor in open air (dry)
-//   SOIL_WET_RAW: raw value with the sensor in a glass of water (up to the line)
-// Capacitive sensors usually give a HIGHER raw value when dry.
-const int SOIL_DRY_RAW = 3000;
-const int SOIL_WET_RAW = 1300;
+const int soilPin = 34;
+const int airValue = 4095;
+const int waterValue = 1800;
+const int plantId = 5; // ID растения на сайте
 
-DHT dht(DHT_PIN, DHT_TYPE);
-unsigned long lastSend = 0;
-
-bool connectWiFi(unsigned long timeoutMs = 15000) {
-  if (WiFi.status() == WL_CONNECTED) return true;
-  Serial.printf("Connecting to Wi-Fi '%s'...\n", WIFI_SSID);
+void connectWiFi() {
   WiFi.mode(WIFI_STA);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  WiFi.begin(ssid, password);
   unsigned long start = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - start < timeoutMs) {
+  while (WiFi.status() != WL_CONNECTED && millis() - start < 15000) {
     delay(500);
     Serial.print(".");
   }
-  Serial.println();
-  if (WiFi.status() == WL_CONNECTED) {
-    Serial.print("Connected, IP: ");
-    Serial.println(WiFi.localIP());
-    return true;
-  }
-  Serial.println("Wi-Fi connection failed");
-  return false;
+  Serial.println(WiFi.status() == WL_CONNECTED ? "\nWiFi Connected!" : "\nWiFi failed");
 }
 
-// Returns soil moisture in percent, or NAN if the raw value is clearly invalid.
-float readSoilPercent() {
-  long sum = 0;
-  for (int i = 0; i < 10; i++) {           // average to reduce noise
-    sum += analogRead(SOIL_PIN);
-    delay(10);
-  }
-  int raw = sum / 10;
-  Serial.printf("Soil raw: %d\n", raw);
-  if (raw <= 0 || raw >= 4095) return NAN; // 0 or max usually means a disconnected/short-circuited sensor
-  float pct = (float)(SOIL_DRY_RAW - raw) * 100.0f / (float)(SOIL_DRY_RAW - SOIL_WET_RAW);
-  if (pct < 0) pct = 0;
-  if (pct > 100) pct = 100;
-  return pct;
-}
-
-// Append a number or JSON null if the value is missing. Nothing is ever invented.
-void appendValue(String& json, const char* key, float v) {
-  json += "\"";
-  json += key;
-  json += "\":";
-  if (isnan(v)) json += "null";
-  else json += String(v, 1);
-}
-
-void sendReading() {
-  float t = dht.readTemperature();
-  float h = dht.readHumidity();
-  float s = readSoilPercent();
-
-  if (isnan(t) || isnan(h)) Serial.println("DHT22 read failed");
-  if (isnan(s)) Serial.println("Soil sensor value invalid");
-
-  if (isnan(t) && isnan(h) && isnan(s)) {
-    Serial.println("No valid sensor data - nothing sent");
-    return;
-  }
-
-  if (!connectWiFi()) {
-    Serial.println("Skipping send: no Wi-Fi");
-    return;
-  }
-
-  String json = "{\"plant_id\":" + String(PLANT_ID) + ",";
-  appendValue(json, "temperature", t);   json += ",";
-  appendValue(json, "air_humidity", h);  json += ",";
-  appendValue(json, "soil_moisture", s);
-  json += "}";
-
-  HTTPClient http;
-  http.setTimeout(8000);
-  if (!http.begin(SERVER_URL)) {
-    Serial.println("HTTP begin failed (check SERVER_URL)");
-    return;
-  }
-  http.addHeader("Content-Type", "application/json");
-  if (strlen(API_KEY) > 0) http.addHeader("X-API-Key", API_KEY);
-  Serial.println("POST " + json);
-  int code = http.POST(json);
-  if (code > 0) {
-    Serial.printf("Server responded: %d\n", code);
-    if (code != 201) Serial.println(http.getString());
-  } else {
-    Serial.printf("Send failed: %s\n", http.errorToString(code).c_str());
-  }
-  http.end();
-}
+String val(float v) { return isnan(v) ? "null" : String(v, 1); }
 
 void setup() {
   Serial.begin(115200);
-  delay(500);
-  analogReadResolution(12);
+  lcd.init();
+  lcd.backlight();
   dht.begin();
+  lcd.setCursor(0, 0);
+  lcd.print("Connecting WiFi");
   connectWiFi();
-  lastSend = millis() - SEND_INTERVAL_MS; // send first reading right away
+  lcd.clear();
+  lcd.print(WiFi.status() == WL_CONNECTED ? "WiFi Connected!" : "No WiFi");
+  delay(2000);
+  lcd.clear();
 }
 
 void loop() {
-  if (WiFi.status() != WL_CONNECTED) connectWiFi(5000);
-  if (millis() - lastSend >= SEND_INTERVAL_MS) {
-    lastSend = millis();
-    sendReading();
+  int rawSoil = analogRead(soilPin);
+  int soilPercent = constrain(map(rawSoil, airValue, waterValue, 0, 100), 0, 100);
+  float h = dht.readHumidity();
+  float t = dht.readTemperature();
+
+  lcd.setCursor(0, 0);
+  lcd.print("T:");
+  if (isnan(t)) lcd.print("--"); else lcd.print((int)t);
+  lcd.print("C H:");
+  if (isnan(h)) lcd.print("--"); else lcd.print((int)h);
+  lcd.print("%   ");
+  lcd.setCursor(0, 1);
+  lcd.print("Soil: ");
+  lcd.print(soilPercent);
+  lcd.print("%     ");
+
+  if (WiFi.status() != WL_CONNECTED) connectWiFi();
+
+  if (WiFi.status() == WL_CONNECTED) {
+    WiFiClientSecure client;
+    client.setInsecure(); // без проверки сертификата, для демо
+    HTTPClient http;
+    http.setTimeout(15000); // Render может просыпаться около минуты
+
+    if (http.begin(client, serverName)) {
+      http.addHeader("Content-Type", "application/json");
+      // http.addHeader("X-API-Key", "ваш_SENSOR_API_KEY"); // если задан на Render
+
+      String json = "{\"plant_id\":" + String(plantId) +
+                    ",\"soil_moisture\":" + String(soilPercent) +
+                    ",\"temperature\":" + val(t) +
+                    ",\"air_humidity\":" + val(h) + "}";
+      int code = http.POST(json);
+      Serial.printf("HTTP %d\n", code);
+      if (code > 0) Serial.println(http.getString());
+      http.end();
+    } else {
+      Serial.println("HTTPS begin failed");
+    }
   }
-  delay(100);
+  delay(10000);
 }
